@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
+import { digitsOf, PEERS } from '../engine/grid'
+import { getHint, type Hint, type Level } from '../engine/techniques'
+import { canErase, getGame, MAX_MISTAKES, type Action, type GameKey, type Move, type State } from '../state'
+import { Icon } from './Icon'
+import { Modal } from './Modal'
+import { SettingsForm } from './Settings'
+import { explain, LEVEL_NAME, number, shortDate, time } from './text'
+
+interface Props {
+  id: GameKey
+  state: State
+  dispatch: Dispatch<Action>
+  onExit: () => void
+  onNew: (l: Level) => void
+}
+const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+
+export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
+  const g = getGame(state, id)!
+  const { settings } = state
+  const [sel, setSel] = useState<number | null>(null)
+  const [noting, setNoting] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [hint, setHint] = useState<Hint | null>(null)
+  const active = g.status === 'playing' && !paused && !menu
+
+  const move = (m: Move) => {
+    setHint(null)
+    dispatch({ type: 'move', key: id, move: m, now: Date.now() })
+  }
+  const digit = (d: number) => sel !== null && active && move({ type: 'digit', cell: sel, digit: d, asNote: noting })
+  const erase = () => sel !== null && active && move({ type: 'erase', cell: sel })
+  const undo = () => active && move({ type: 'undo' })
+  const askHint = () => {
+    if (!active) return
+    const h = getHint(g.values, g.solution)
+    setHint(h)
+    if (h) setSel(h.cell)
+  }
+
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(() => dispatch({ type: 'move', key: id, move: { type: 'tick' }, now: Date.now() }), 1000)
+    return () => clearInterval(t)
+  }, [active, id, dispatch])
+  useEffect(() => {
+    const onHide = () => document.hidden && setPaused(true)
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
+
+  const onKey = (e: KeyboardEvent) => {
+    if (menu || g.status !== 'playing') return
+    const k = e.key.toLowerCase()
+    if ((e.ctrlKey || e.metaKey) && k === 'z') {
+      e.preventDefault()
+      return void undo()
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (k === 'p') return setPaused(p => !p)
+    if (!active) return
+    if (e.key in ARROWS) {
+      e.preventDefault()
+      const [dr, dc] = ARROWS[e.key]
+      setSel(s => (s === null ? 40 : ((Math.floor(s / 9) + dr + 9) % 9) * 9 + (((s % 9) + dc + 9) % 9)))
+    } else if (/^[1-9]$/.test(k)) digit(Number(k))
+    else if (k === 'backspace' || k === 'delete' || k === '0') erase()
+    else if (k === 'n') setNoting(n => !n)
+    else if (k === 'h') askHint()
+    else if (k === 'escape') setHint(null)
+  }
+  const keyRef = useRef(onKey)
+  useEffect(() => { keyRef.current = onKey })
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => keyRef.current(e)
+    window.addEventListener('keydown', listen)
+    return () => window.removeEventListener('keydown', listen)
+  }, [])
+
+  const clashes = useMemo(
+    () => new Set(g.values.flatMap((v, i) => (v && PEERS[i].some(p => g.values[p] === v) ? [i] : []))), [g.values])
+  const left = useMemo(
+    () => [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 9 - g.values.filter((v, i) => v === d && (!settings.autoCheck || v === g.solution[i])).length),
+    [g.values, g.solution, settings.autoCheck])
+  const full = g.status === 'playing' && !g.values.includes(0)
+  const selected = sel === null ? 0 : g.values[sel]
+
+  const cellClass = (i: number) => {
+    if (paused) return 'cell'
+    const v = g.values[i]
+    const wrong = !g.givens[i] && v > 0 && (settings.autoCheck ? v !== g.solution[i] : clashes.has(i))
+    return [
+      'cell', g.givens[i] ? 'given' : 'mine',
+      settings.highlightArea && sel !== null && PEERS[sel].includes(i) && 'area',
+      settings.highlightSame && v > 0 && v === selected && 'same',
+      clashes.has(i) && 'clash', wrong && 'wrong',
+      hint?.kind === 'place' && hint.cells.includes(i) && 'why',
+      i === sel && 'selected',
+    ].filter(Boolean).join(' ')
+  }
+  // Sin revisión de errores, el puntaje revelaría si un número es correcto.
+  const score = settings.autoCheck || g.status === 'won' ? number(g.score) : '—'
+  const isBest = g.status === 'won' && g.score >= Math.max(...state.results.map(r => r.score))
+
+  return (
+    <div className="game">
+      <header>
+        <button className="icon" aria-label="Back" onClick={onExit}><Icon name="back" /></button>
+        <strong aria-label="Score">{score}</strong>
+        <button className="icon" aria-label="Settings" onClick={() => setMenu(true)}><Icon name="gear" /></button>
+      </header>
+      <div className="info">
+        <div><small>{g.date ? 'Challenge' : 'Level'}</small>{g.date ? `${shortDate(g.date)} · ${LEVEL_NAME[g.level]}` : LEVEL_NAME[g.level]}</div>
+        {settings.autoCheck && <div><small>Mistakes</small>{g.mistakes}{settings.mistakeLimit && `/${MAX_MISTAKES}`}</div>}
+        {settings.showTimer && <div><small>Time</small>{time(g.elapsed)}</div>}
+        <button className="icon round" aria-label={paused ? 'Resume' : 'Pause'} onClick={() => setPaused(!paused)}>
+          <Icon name={paused ? 'play' : 'pause'} size={22} />
+        </button>
+      </div>
+
+      <div className="boardwrap">
+        <div className="board" role="group" aria-label="Board">
+          {g.values.map((v, i) => (
+            <button key={i} className={cellClass(i)} tabIndex={-1} disabled={paused} aria-pressed={i === sel}
+              aria-label={`Row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${paused ? 'hidden' : v || 'empty'}`}
+              onClick={() => { setSel(i); setHint(null) }}>
+              {!paused && (v || (g.notes[i] > 0 && (
+                <span className="notes">{digitsOf(g.notes[i]).map(d => (
+                  <i key={d} className={d === selected ? 'on' : ''} style={{ gridArea: `${Math.ceil(d / 3)} / ${((d - 1) % 3) + 1}` }}>{d}</i>
+                ))}</span>
+              )))}
+            </button>
+          ))}
+        </div>
+        {paused && <button className="resume" onClick={() => setPaused(false)}><Icon name="play" size={44} fill />Resume</button>}
+      </div>
+
+      <div className="controls">
+        <div className="message" role="status">
+          {hint ? (
+            <>
+              <p>{explain(hint)}</p>
+              {hint.kind === 'place' && <button className="soft" onClick={() => move({ type: 'hint', cell: hint.cell })}>Place it</button>}
+            </>
+          ) : full && <p>The board is full, but at least one number is wrong.</p>}
+        </div>
+        <div className="tools">
+          <button onClick={undo} disabled={!g.history.length}><Icon name="undo" />Undo</button>
+          <button onClick={erase} disabled={sel === null || !canErase(g, sel)}><Icon name="erase" />Erase</button>
+          <button aria-pressed={noting} onClick={() => setNoting(!noting)}>
+            <Icon name="notes" />Notes<b className="badge">{noting ? 'ON' : 'OFF'}</b>
+          </button>
+          <button onClick={askHint}><Icon name="hint" />Hint</button>
+        </div>
+        <div className={noting ? 'pad noting' : 'pad'}>
+          {left.map((n, k) => (
+            <button key={k} disabled={n <= 0} aria-label={`${k + 1}, ${Math.max(0, n)} left`} onClick={() => digit(k + 1)}>
+              {k + 1}<small>{n > 0 ? n : ''}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {menu && <Modal title="Settings" onClose={() => setMenu(false)}><SettingsForm settings={settings} dispatch={dispatch} /></Modal>}
+      {g.status === 'lost' && (
+        <Modal title="You made 3 mistakes">
+          <p>Keep going from here or restart this puzzle.</p>
+          <button className="primary" onClick={() => move({ type: 'continue' })}>Keep playing</button>
+          <button className="secondary" onClick={() => move({ type: 'restart' })}>Restart</button>
+          <button className="plain" onClick={onExit}>Exit</button>
+        </Modal>
+      )}
+      {g.status === 'won' && (
+        <Modal title={isBest ? 'New best score!' : 'Solved!'}>
+          <div className="gold center"><Icon name={g.date ? 'star' : 'trophy'} size={72} fill={!!g.date} /></div>
+          <dl>
+            <dt>Score</dt><dd>{number(g.score)}</dd>
+            <dt>Time</dt><dd>{time(g.elapsed)}</dd>
+            <dt>Mistakes</dt><dd>{g.mistakes}</dd>
+            <dt>Hints</dt><dd>{g.hints}</dd>
+          </dl>
+          {!g.date && <button className="primary" onClick={() => { setSel(null); onNew(g.level) }}>New {LEVEL_NAME[g.level]} game</button>}
+          <button className={g.date ? 'primary' : 'secondary'} onClick={onExit}>Done</button>
+        </Modal>
+      )}
+    </div>
+  )
+}

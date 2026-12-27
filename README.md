@@ -1,0 +1,22 @@
+# Sudoku
+
+Sudoku sin anuncios para iPhone y PC. Es una PWA hecha con React, TypeScript y Vite: no usa servidor y funciona sin conexión.
+
+## Comandos
+
+- `npm install`: instala las dependencias.
+- `npm run dev`: abre la app en modo desarrollo.
+- `npm test`: prueba el motor y la lógica de partida.
+- `npm run build`: genera la versión publicable en `dist/`.
+- `npm run bank`: vuelve a generar el banco de sudokus. Cambia los retos diarios, incluidos los pasados.
+- `npm run icons`: vuelve a dibujar los íconos.
+
+## Estructura
+
+- `src/engine/`: solucionador, generador, técnicas y clasificación por dificultad.
+- `src/state.ts`: reglas de la partida, puntaje, retos y guardado.
+- `src/ui/`: pantallas.
+
+## Teclado
+
+Flechas para moverse, `1`-`9` para escribir, `N` notas, `Retroceso` borrar, `Ctrl+Z` deshacer, `H` pista, `P` pausa.
