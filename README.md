@@ -7,6 +7,7 @@ Sudoku sin anuncios para iPhone y PC. Es una PWA hecha con React, TypeScript y V
 - `npm install`: instala las dependencias.
 - `npm run dev`: abre la app en modo desarrollo.
 - `npm test`: prueba el motor y la lógica de partida.
+- `npm run test:e2e`: juega la app compilada en WebKit (motor de Safari) y en Chrome. Requiere `npm run build` y, la primera vez, `npx playwright install webkit`.
 - `npm run build`: genera la versión publicable en `dist/`.
 - `npm run bank`: vuelve a generar el banco de sudokus. Cambia los retos diarios, incluidos los pasados.
 - `npm run icons`: vuelve a dibujar los íconos.

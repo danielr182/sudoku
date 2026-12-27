@@ -1,0 +1,137 @@
+import { expect, test, type Page } from '@playwright/test'
+import { PEERS } from '../src/engine/grid'
+import type { Game, State } from '../src/state'
+
+const errors: string[] = []
+test.beforeEach(async ({ page }) => {
+  errors.length = 0
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto('./')
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const cell = (page: Page, i: number) => page.locator('.cell').nth(i)
+const pad = (page: Page, d: number) => page.locator('.pad button').nth(d - 1)
+const state = (page: Page): Promise<State> => page.evaluate(() => JSON.parse(localStorage.getItem('sudoku:v1')!))
+const free = async (page: Page): Promise<Game> => (await state(page)).free!
+const empties = (g: Game) => g.values.flatMap((v, i) => (v ? [] : [i]))
+
+async function start(page: Page, level: string) {
+  await button(page, 'New Game').click()
+  await button(page, level).click()
+  await expect(page.locator('.cell')).toHaveCount(81)
+  return free(page)
+}
+const sizes = (page: Page) => page.evaluate(() =>
+  [...document.querySelectorAll('.board, .cell')].map(e => {
+    const r = e.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height].map(Math.round).join(' ')
+  }))
+
+test('la cuadrícula no cambia de tamaño al jugar', async ({ page }) => {
+  const g = await start(page, 'Easy')
+  const [a, ...rest] = empties(g)
+  const digit = g.solution[a]
+  const before = await sizes(page)
+  // Al colocar un número se resaltan las notas iguales: eso estiraba las filas en Safari.
+  const noted = rest.filter(i => !PEERS[a].includes(i)).slice(0, 12)
+  await page.getByRole('button', { name: /^Notes/ }).click()
+  for (const i of noted) {
+    await cell(page, i).click()
+    await pad(page, digit).click()
+  }
+  await page.getByRole('button', { name: /^Notes/ }).click()
+  expect(await sizes(page)).toEqual(before)
+  await cell(page, a).click()
+  for (let k = 0; k < 5; k++) {
+    await pad(page, digit).click()
+    await expect(page.locator('.notes .on')).toHaveCount(noted.length)
+    expect(await sizes(page)).toEqual(before)
+    await button(page, 'Undo').click()
+    await expect(page.locator('.notes .on')).toHaveCount(0)
+    expect(await sizes(page)).toEqual(before)
+  }
+})
+
+// El estiramiento visto en un iPhone real no se reproduce en el WebKit de Playwright.
+// Esta prueba cubre la causa: el contenido de una casilla no debe influir en el tamaño del tablero.
+test('el contenido de una casilla no estira el tablero', async ({ page }) => {
+  const g = await start(page, 'Easy')
+  const before = await sizes(page)
+  await cell(page, empties(g)[0]).evaluate(e => {
+    const big = document.createElement('span')
+    big.style.cssText = 'display: block; width: 300px; height: 300px'
+    e.append(big)
+  })
+  expect(await sizes(page)).toEqual(before)
+})
+
+test('la partida cabe en la pantalla', async ({ page }) => {
+  await start(page, 'Medium')
+  expect(await page.evaluate(() => {
+    const d = document.documentElement
+    return d.scrollWidth <= innerWidth && d.scrollHeight <= innerHeight
+  })).toBe(true)
+})
+
+test('la barra inferior llega al borde', async ({ page }) => {
+  const box = (await page.locator('.tabs').boundingBox())!
+  expect(Math.round(box.y + box.height)).toBe(page.viewportSize()!.height)
+})
+
+test('refrescar conserva números, notas, errores y tiempo', async ({ page }) => {
+  const g = await start(page, 'Hard')
+  const [a, b, c] = empties(g)
+  await cell(page, a).click()
+  await pad(page, g.solution[a]).click()
+  await cell(page, b).click()
+  await pad(page, (g.solution[b] % 9) + 1).click()
+  await cell(page, c).click()
+  await page.getByRole('button', { name: /^Notes/ }).click()
+  await pad(page, 4).click()
+  await expect.poll(async () => (await free(page)).elapsed).toBeGreaterThan(0)
+  const before = await free(page)
+  expect(before.mistakes).toBe(1)
+  await page.reload()
+  await page.getByRole('button', { name: /^Continue/ }).click()
+  await expect(cell(page, a)).toHaveText(String(g.solution[a]))
+  const after = await free(page)
+  expect(after).toMatchObject({ values: before.values, notes: before.notes, mistakes: 1 })
+  expect(after.elapsed).toBeGreaterThanOrEqual(before.elapsed)
+})
+
+test('borrar quita un número propio y deshacer lo recupera', async ({ page }) => {
+  const g = await start(page, 'Easy')
+  const [a] = empties(g)
+  await cell(page, a).click()
+  await expect(button(page, 'Erase')).toBeDisabled()
+  await pad(page, g.solution[a]).click()
+  await button(page, 'Erase').click()
+  await expect(cell(page, a)).toHaveText('')
+  await button(page, 'Undo').click()
+  await expect(cell(page, a)).toHaveText(String(g.solution[a]))
+})
+
+test('la pausa oculta el tablero', async ({ page }) => {
+  await start(page, 'Easy')
+  await page.locator('.cell.given').first().click()
+  await button(page, 'Pause').click()
+  await expect(page.locator('.board')).toHaveText('')
+  await expect(page.locator('.same, .area, .selected')).toHaveCount(0)
+  await page.locator('.resume').click()
+  await expect(page.locator('.selected')).toHaveCount(1)
+})
+
+test('completar el reto del día lo marca como hecho', async ({ page }) => {
+  await button(page, 'Play').click()
+  await expect(page.locator('.cell')).toHaveCount(81)
+  const g = Object.values((await state(page)).daily)[0]
+  for (const i of empties(g)) {
+    await cell(page, i).click()
+    await page.keyboard.press(String(g.solution[i]))
+  }
+  await button(page, 'Done').click()
+  await expect(button(page, 'Completed')).toBeVisible()
+  expect((await state(page)).results).toHaveLength(1)
+})
