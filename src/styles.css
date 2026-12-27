@@ -64,12 +64,13 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .game header { display: flex; align-items: center; justify-content: space-between; font-size: 22px; }
 .info { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-variant-numeric: tabular-nums; }
 .info small { display: block; }
-.boardwrap { position: relative; width: 100%; max-width: min(100%, 58dvh); margin: 0 auto; }
+/* El cuadrado lo define el contenedor: ningún número ni nota puede cambiar el tamaño de las casillas. */
+.boardwrap { position: relative; flex: none; aspect-ratio: 1; width: 100%; max-width: min(100%, 58dvh); margin: 0 auto; }
 .board {
-  display: grid; grid-template-columns: repeat(9, 1fr); aspect-ratio: 1; container-type: inline-size;
+  position: absolute; inset: 0; display: grid; grid-template: repeat(9, minmax(0, 1fr)) / repeat(9, minmax(0, 1fr)); container-type: inline-size;
   background: var(--line); border: 2px solid var(--line); gap: 1px;
 }
-.cell { position: relative; background: var(--cell); font-size: 7.2cqw; line-height: 1; min-width: 0; min-height: 0; display: grid; place-items: center; }
+.cell { position: relative; overflow: hidden; background: var(--cell); font-size: 7.2cqw; line-height: 1; min-width: 0; min-height: 0; display: grid; place-items: center; }
 .cell:nth-child(9n + 3), .cell:nth-child(9n + 6) { margin-right: 2px; }
 .cell:nth-child(n + 19):nth-child(-n + 27), .cell:nth-child(n + 46):nth-child(-n + 54) { margin-bottom: 2px; }
 .cell:focus-visible { outline: none; }
@@ -80,7 +81,7 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .wrong { color: var(--bad); }
 .why { background: var(--why); }
 .selected { background: var(--selected); }
-.notes { position: absolute; inset: 4%; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; font-size: 2.9cqw; color: var(--muted); }
+.notes { position: absolute; inset: 4%; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); place-items: center; font-size: 2.9cqw; color: var(--muted); }
 .notes .on { color: var(--text); font-weight: 700; }
 .resume { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; font-weight: 650; }
 
