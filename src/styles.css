@@ -15,7 +15,10 @@
   --bad: #b3261e; --bad-bg: #f3d0c4; --why: #f3e6a8; --gold: #b87a00; --hero: linear-gradient(#a8743d, #6d431c); color-scheme: light;
 }
 * { box-sizing: border-box; margin: 0; }
-html, body, #root { height: 100%; }
+:root { --screen: 100dvh; }
+/* En iOS, la app instalada descuenta la barra de estado de 100dvh y deja un hueco abajo; 100vh mide la pantalla completa. */
+@media (display-mode: standalone) { :root { --screen: 100vh; } }
+html, body, #root { height: var(--screen); }
 body {
   background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, 'Segoe UI', Roboto, sans-serif;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
@@ -39,7 +42,7 @@ i { font-style: normal; }
 .round { border-radius: 50%; background: var(--panel); color: var(--text); }
 .round:disabled { opacity: .35; }
 
-.shell { height: 100dvh; display: flex; flex-direction: column; }
+.shell { height: var(--screen); display: flex; flex-direction: column; }
 main { flex: 1; overflow-y: auto; padding-top: env(safe-area-inset-top); }
 main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .tabs { display: flex; justify-content: center; background: var(--bar); padding-bottom: env(safe-area-inset-bottom); }
@@ -55,7 +58,7 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .actions { display: grid; gap: 12px; }
 
 .game {
-  min-height: 100dvh; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  min-height: var(--screen); max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
   padding: calc(env(safe-area-inset-top) + 6px) 8px calc(env(safe-area-inset-bottom) + 14px);
 }
 .game header { display: flex; align-items: center; justify-content: space-between; font-size: 22px; }
