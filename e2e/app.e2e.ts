@@ -8,6 +8,8 @@ test.beforeEach(async ({ page }) => {
   errors.length = 0
   page.on('pageerror', e => errors.push(e.message))
   await page.goto('./')
+  // Recargar mientras se instala el service worker corta su descarga y WebKit lo informa como error.
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
