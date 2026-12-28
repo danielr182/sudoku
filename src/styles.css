@@ -1,18 +1,18 @@
 :root {
   --bg: #141418; --bar: #1f2025; --panel: #24252d; --text: #e6e9ef; --muted: #959aa8; --accent: #2b86ee; --on-accent: #fff;
   --line: #08080a; --cell: #25262e; --area: #18191e; --same: #000; --selected: #0b4380; --given: #a9adb8; --mine: #78a5e8;
-  --bad: #ff7b7b; --bad-bg: #48232a; --why: #3a3522; --gold: #ffbe2e; --hero: linear-gradient(#3a86dc, #0b4590);
+  --bad: #ff7b7b; --bad-bg: #48232a; --why: #3a3522; --link: #33264d; --trial: #c9a6ff; --gold: #ffbe2e; --hero: linear-gradient(#3a86dc, #0b4590);
   color-scheme: dark;
 }
 [data-theme='light'] {
   --bg: #f6f8fb; --bar: #fff; --panel: #e6ebf3; --text: #1c2430; --muted: #5d6879; --accent: #1f6fd1;
   --line: #3a4557; --cell: #fff; --area: #e8eef7; --same: #bcd3f2; --selected: #9cc3f5; --given: #1c2430; --mine: #1a5fc0;
-  --bad: #c4232f; --bad-bg: #f9d5d8; --why: #fdf0c4; --gold: #c98500; color-scheme: light;
+  --bad: #c4232f; --bad-bg: #f9d5d8; --why: #fdf0c4; --link: #eadfff; --trial: #6b35c9; --gold: #c98500; color-scheme: light;
 }
 [data-theme='paper'] {
   --bg: #f4ecdc; --bar: #fbf5e9; --panel: #e8dcc4; --text: #3a2f22; --muted: #73634c; --accent: #8a5a2b;
   --line: #5a4833; --cell: #fcf7ec; --area: #efe4cd; --same: #dcc59b; --selected: #cfae74; --given: #3a2f22; --mine: #8a4a12;
-  --bad: #b3261e; --bad-bg: #f3d0c4; --why: #f3e6a8; --gold: #b87a00; --hero: linear-gradient(#a8743d, #6d431c); color-scheme: light;
+  --bad: #b3261e; --bad-bg: #f3d0c4; --why: #f3e6a8; --link: #e6d8ee; --trial: #6d3a9c; --gold: #b87a00; --hero: linear-gradient(#a8743d, #6d431c); color-scheme: light;
 }
 * { box-sizing: border-box; margin: 0; }
 :root { --screen: 100dvh; }
@@ -80,14 +80,23 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .clash { background: var(--bad-bg); }
 .wrong { color: var(--bad); }
 .why { background: var(--why); }
+.link { background: var(--link); }
+.dead { background: var(--bad-bg); }
 .selected { background: var(--selected); }
+.trial { position: absolute; inset: 0; display: grid; place-items: center; color: var(--trial); animation: pop .4s calc(var(--k) * 350ms) cubic-bezier(.3, 1.6, .5, 1) both; }
+.trial small { position: absolute; top: 7%; left: 10%; line-height: 1; font-size: 2.9cqw; color: inherit; }
 .notes { position: absolute; inset: 4%; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); place-items: center; font-size: 2.9cqw; color: var(--muted); }
 .notes .on { color: var(--text); font-weight: 700; }
+.notes .out { color: var(--bad); font-weight: 700; text-decoration: line-through; }
 .resume { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; font-weight: 650; }
 
-.controls { display: grid; gap: 14px; }
+.controls { position: relative; display: grid; gap: 14px; }
+/* La pista tapa los controles en vez de empujar el tablero. */
+.hint { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 18px; background: var(--panel); }
+.hint h2 { font-size: 17px; } .hint p { flex: 1; min-height: 0; overflow-y: auto; font-size: 15px; }
+.hint .row { margin-top: auto; } .hint .soft { flex: 1; padding: 6px 8px; background: var(--bar); }
+.hint .go { background: var(--accent); color: var(--on-accent); }
 .message { min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 8px; font-size: 14px; }
-.message .soft { background: var(--accent); color: var(--on-accent); flex: none; }
 .tools { display: grid; grid-template-columns: repeat(4, 1fr); }
 .tools button { position: relative; min-height: 56px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 13px; color: var(--muted); }
 .tools button:disabled { opacity: .45; }
@@ -152,7 +161,7 @@ dd { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
   .game { max-width: 1040px; display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) 320px; column-gap: 36px; padding: 24px; align-content: start; }
   .game header { grid-area: 1 / 2; } .info { grid-area: 2 / 2; }
   .boardwrap { grid-area: 1 / 1 / 4 / 2; align-self: start; max-width: min(100%, calc(100dvh - 48px)); }
-  .controls { grid-area: 3 / 2; align-content: start; }
+  .controls { grid-area: 3 / 2; align-self: start; }
   .pad { grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .message { min-height: 96px; }
 }

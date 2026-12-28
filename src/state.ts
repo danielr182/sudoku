@@ -136,6 +136,7 @@ export type Move =
   | { type: 'digit'; cell: number; digit: number; asNote: boolean }
   | { type: 'erase'; cell: number }
   | { type: 'hint'; cell: number }
+  | { type: 'hintNotes'; notes: [number, number][] }
   | { type: 'undo' }
   | { type: 'tick' }
   | { type: 'continue' }
@@ -191,6 +192,12 @@ export function play(g: Game, m: Move, s: Settings): Game {
       if (g.values[m.cell] === g.solution[m.cell]) return g
       const next = setValue(g, m.cell, g.solution[m.cell], s)
       return { ...next, scored: next.scored.with(m.cell, true), hints: g.hints + 1 }
+    }
+    case 'hintNotes': {
+      const notes = [...g.notes]
+      for (const [i, mask] of m.notes) notes[i] = mask
+      const change = m.notes.map(([i]): [number, number, number] => [i, g.values[i], g.notes[i]])
+      return { ...g, notes, history: [...g.history, change], hints: g.hints + 1 }
     }
   }
 }

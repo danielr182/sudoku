@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PEERS } from '../src/engine/grid'
+import { candidates, parse, PEERS } from '../src/engine/grid'
+import { solve } from '../src/engine/solver'
 import type { Game, State } from '../src/state'
 
 const errors: string[] = []
@@ -176,4 +177,36 @@ test('completar el reto del día lo marca como hecho', async ({ page }) => {
   await button(page, 'Done').click()
   await expect(button(page, 'Completed')).toBeVisible()
   expect((await state(page)).results).toHaveLength(1)
+})
+
+test('la pista muestra la cadena sobre el tablero sin moverlo', async ({ page }) => {
+  // Tablero real que exige una cadena, con todas sus notas.
+  const values = parse('17.369.52.52.71936639....1792.13.7683.67.219..1769.32......3.7979.5.6283..39.7.41')
+  const g: Game = {
+    ...(await start(page, 'Extreme')), givens: values, values, solution: solve(values)[0], notes: candidates(values),
+    scored: values.map(Boolean),
+  }
+  await page.addInitScript(text => {
+    if (localStorage.getItem('sembrado')) return
+    localStorage.setItem('sembrado', '1')
+    localStorage.setItem('sudoku:v1', text)
+  }, JSON.stringify({ ...(await state(page)), free: g }))
+  await page.reload()
+  await page.getByRole('button', { name: /^Continue/ }).click()
+  await expect(page.locator('.notes').first()).toBeVisible()
+  const before = await sizes(page)
+  await button(page, 'Hint').click()
+  await expect(page.getByRole('heading', { name: 'What if…?' })).toBeVisible()
+  expect(await page.locator('.trial').count()).toBe(2)
+  await expect(page.locator('.hint')).toContainText('Try 8 in cell 1 (row 3, column 6)')
+  await expect(page.locator('.dead')).not.toHaveCount(0)
+  expect(await sizes(page)).toEqual(before)
+  expect(await page.locator('.hint p').evaluate(e => e.scrollHeight <= e.clientHeight)).toBe(true)
+  if (process.env.SHOTS) await page.waitForTimeout(3500)
+  await shot(page, 'cadena')
+  const { notes } = await free(page)
+  await button(page, 'Update notes').click()
+  await expect(page.locator('.hint')).toHaveCount(0)
+  await expect.poll(async () => (await free(page)).hints).toBe(1)
+  expect((await free(page)).notes).not.toEqual(notes)
 })

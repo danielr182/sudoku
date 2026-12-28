@@ -63,6 +63,14 @@ describe('jugadas', () => {
   })
 })
 
+it('una pista de notas se aplica, cuenta como pista y se puede deshacer', () => {
+  const g = fresh()
+  const c = empty(g)
+  const next = play(g, { type: 'hintNotes', notes: [[c, 6]] }, S)
+  expect([next.notes[c], next.hints]).toEqual([6, 1])
+  expect(play(next, { type: 'undo' }, S).notes).toEqual(g.notes)
+})
+
 describe('retos y guardado', () => {
   const finish = (s: State, key: string) => {
     const g = s.daily[key]

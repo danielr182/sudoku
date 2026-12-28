@@ -21,3 +21,5 @@ Sudoku sin anuncios para iPhone y PC. Es una PWA hecha con React, TypeScript y V
 ## Teclado
 
 Flechas para moverse, `1`-`9` para escribir, `N` notas, `Retroceso` borrar, `Ctrl+Z` deshacer, `H` pista, `P` pausa.
+
+Las pistas muestran un solo paso cada vez, sobre el tablero: qué número colocar, o qué notas descartar y por qué. En las cadenas ("What if…?") se ve la suposición, lo que obliga a escribir y dónde falla.

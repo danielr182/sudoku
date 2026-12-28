@@ -25,7 +25,14 @@ export interface Step {
   place?: { cell: number; digit: number }
   /** Pares [casilla, máscara de candidatos a eliminar]. */
   elim: [number, number][]
+  /** Máscara de los números que intervienen. */
+  digits?: number
+  /** Grupo donde se observa el patrón y, si aplica, grupo donde se elimina. */
+  unit?: UnitKind
+  other?: UnitKind
 }
+export type UnitKind = 'box' | 'row' | 'col'
+const kindOf = (u: number[]): UnitKind => (BOXES.includes(u) ? 'box' : ROWS.includes(u) ? 'row' : 'col')
 
 function combos<T>(items: T[], n: number): T[][] {
   if (n === 0) return [[]]
@@ -37,7 +44,7 @@ function singles(v: number[], c: number[]): Step | null {
     for (let d = 1; d <= 9; d++) {
       const spots = unit.filter(i => c[i] & bit(d))
       if (spots.length === 1) {
-        return { tech: 'hiddenSingle', cells: unit, place: { cell: spots[0], digit: d }, elim: [] }
+        return { tech: 'hiddenSingle', unit: kindOf(unit), cells: unit, place: { cell: spots[0], digit: d }, elim: [] }
       }
     }
   }
@@ -61,7 +68,7 @@ function locked(c: number[]): Step | null {
       for (const b of UNITS) {
         if (b === a || !spots.every(i => b.includes(i))) continue
         const elim = elimFrom(c, b.filter(i => !a.includes(i)), bit(d))
-        if (elim.length) return { tech: 'locked', cells: spots, elim }
+        if (elim.length) return { tech: 'locked', cells: spots, elim, digits: bit(d), unit: kindOf(a), other: kindOf(b) }
       }
     }
   }
@@ -76,7 +83,7 @@ function subsets(c: number[], n: 2 | 3): Step | null {
       const mask = cells.reduce((m, i) => m | c[i], 0)
       if (count(mask) !== n) continue
       const elim = elimFrom(c, open.filter(i => !cells.includes(i)), mask)
-      if (elim.length) return { tech: n === 2 ? 'nakedPair' : 'nakedTriple', cells, elim }
+      if (elim.length) return { tech: n === 2 ? 'nakedPair' : 'nakedTriple', cells, elim, digits: mask, unit: kindOf(unit) }
     }
     const spots = new Map<number, number[]>()
     for (let d = 1; d <= 9; d++) {
@@ -86,8 +93,9 @@ function subsets(c: number[], n: 2 | 3): Step | null {
     for (const ds of combos([...spots.keys()], n)) {
       const cells = [...new Set(ds.flatMap(d => spots.get(d)!))]
       if (cells.length !== n) continue
-      const elim = elimFrom(c, cells, ALL & ~ds.reduce((m, d) => m | bit(d), 0))
-      if (elim.length) return { tech: n === 2 ? 'hiddenPair' : 'hiddenTriple', cells, elim }
+      const digits = ds.reduce((m, d) => m | bit(d), 0)
+      const elim = elimFrom(c, cells, ALL & ~digits)
+      if (elim.length) return { tech: n === 2 ? 'hiddenPair' : 'hiddenTriple', cells, elim, digits, unit: kindOf(unit) }
     }
   }
   return null
@@ -102,7 +110,7 @@ function fish(c: number[], n: 2 | 3): Step | null {
         const covers = new Set(cells.map(i => coverOf[i]))
         if (covers.size !== n) continue
         const elim = elimFrom(c, [...covers].flatMap(k => cover[k]).filter(i => !cells.includes(i)), bit(d))
-        if (elim.length) return { tech: n === 2 ? 'xWing' : 'swordfish', cells, elim }
+        if (elim.length) return { tech: n === 2 ? 'xWing' : 'swordfish', cells, elim, digits: bit(d), unit: base === ROWS ? 'row' : 'col' }
       }
     }
   }
@@ -117,7 +125,7 @@ function xyWing(c: number[]): Step | null {
       const z = c[a] & c[b]
       if (count(z) !== 1 || z & c[p] || (c[a] & c[p]) === (c[b] & c[p])) continue
       const elim = elimFrom(c, PEERS[a].filter(i => i !== p && PEERS[b].includes(i)), z)
-      if (elim.length) return { tech: 'xyWing', cells: [p, a, b], elim }
+      if (elim.length) return { tech: 'xyWing', cells: [p, a, b], elim, digits: z }
     }
   }
   return null
@@ -156,11 +164,11 @@ function put(v: number[], c: number[], cell: number, digit: number) {
   for (const p of PEERS[cell]) c[p] &= ~bit(digit)
 }
 
-/** El siguiente paso más sencillo que daría una persona. */
-export function nextStep(v: number[], c: number[]): Step | null {
-  return singles(v, c) ?? locked(c) ?? subsets(c, 2) ?? subsets(c, 3)
-    ?? fish(c, 2) ?? xyWing(c) ?? fish(c, 3) ?? chain(v, c)
+function patternStep(v: number[], c: number[]): Step | null {
+  return singles(v, c) ?? locked(c) ?? subsets(c, 2) ?? subsets(c, 3) ?? fish(c, 2) ?? xyWing(c) ?? fish(c, 3)
 }
+/** El siguiente paso más sencillo que daría una persona. */
+export const nextStep = (v: number[], c: number[]): Step | null => patternStep(v, c) ?? chain(v, c)
 
 export function applyStep(v: number[], c: number[], step: Step) {
   if (step.place) put(v, c, step.place.cell, step.place.digit)
@@ -181,26 +189,118 @@ export function grade(values: number[]): Level | null {
   return LEVELS[level]
 }
 
+/** Demostración de que un candidato es imposible. */
+export interface Refutation {
+  /** Lo que obliga a escribir la suposición, en orden; la primera es la suposición misma. */
+  path: { cell: number; digit: number }[]
+  /** Casillas donde aparece la contradicción. */
+  end: number[]
+  /** Si es un grupo, el número que se queda sin sitio en él; si no, la casilla se queda sin números. */
+  lost: { digit: number; unit: UnitKind } | null
+}
+
+/** Como `contradicts`, pero guarda la causa de cada paso para poder explicar solo los necesarios. */
+export function refute(v0: number[], c0: number[], cell: number, digit: number): Refutation | null {
+  const v = [...v0]
+  const c = [...c0]
+  const placed = new Map<number, { digit: number; order: number; from: number[] }>()
+  /** Primera casilla de la cadena que impide poner d en i. */
+  const blockers = (cells: number[], d: number) => cells.flatMap(i => {
+    if (!(c0[i] & bit(d))) return []
+    const by = [i, ...PEERS[i]].filter(p => placed.has(p) && (p === i) !== (placed.get(p)!.digit === d))
+    return by.length ? [by.reduce((a, b) => (placed.get(a)!.order < placed.get(b)!.order ? a : b))] : []
+  })
+  const add = (i: number, d: number, from: number[]) => {
+    if (!(c[i] & bit(d))) return
+    placed.set(i, { digit: d, order: placed.size, from })
+    put(v, c, i, d)
+  }
+  const closure = (from: number[]) => {
+    const need = new Set(from)
+    for (const i of need) placed.get(i)!.from.forEach(p => need.add(p))
+    return [...need].sort((a, b) => placed.get(a)!.order - placed.get(b)!.order)
+      .map(i => ({ cell: i, digit: placed.get(i)!.digit }))
+  }
+  add(cell, digit, [])
+  for (;;) {
+    const found: Refutation[] = []
+    for (const i of CELLS) {
+      if (!v[i] && !c[i]) found.push({ path: closure(digitsOf(c0[i]).flatMap(d => blockers([i], d))), end: [i], lost: null })
+    }
+    const next: [number, number, number[]][] = []
+    for (const unit of UNITS) {
+      for (let d = 1; d <= 9; d++) {
+        if (unit.some(i => v[i] === d)) continue
+        const spots = unit.filter(i => c[i] & bit(d))
+        if (!spots.length) {
+          found.push({ path: closure(blockers(unit, d)), end: unit.filter(i => !v0[i]), lost: { digit: d, unit: kindOf(unit) } })
+        } else if (spots.length === 1) next.push([spots[0], d, blockers(unit.filter(i => i !== spots[0]), d)])
+      }
+    }
+    if (found.length) return found.reduce((a, b) => (b.path.length < a.path.length ? b : a))
+    for (const i of CELLS) {
+      if (count(c[i]) !== 1) continue
+      const [d] = digitsOf(c[i])
+      next.push([i, d, digitsOf(c0[i] & ~bit(d)).flatMap(o => blockers([i], o))])
+    }
+    if (!next.length) return null
+    for (const n of next) add(...n)
+  }
+}
+
 export type Hint =
   | { kind: 'wrong'; cell: number }
-  | { kind: 'place'; cell: number; digit: number; tech: Tech | null; via: Tech[]; cells: number[]; unit: 'box' | 'row' | 'col' | null }
+  | { kind: 'place'; cell: number; digit: number; tech: Tech | null; cells: number[]; unit?: UnitKind }
+  | {
+    kind: 'elim'; step: Step; chain: Refutation | null
+    /** Candidatos de cada casilla, para mostrarlos donde no hay notas. */
+    marks: number[]
+    /** Notas resultantes de aplicar la pista: [casilla, máscara]. */
+    notes: [number, number][]
+  }
 
-export function getHint(values: number[], solution: number[]): Hint | null {
+/**
+ * El siguiente paso que el jugador aún no ha dado. Se deduce todo desde los números del tablero, sin confiar
+ * en las notas: solo sirven para saltar las eliminaciones que ya están hechas.
+ */
+export function getHint(values: number[], solution: number[], notes: number[]): Hint | null {
   const wrong = CELLS.find(i => values[i] && values[i] !== solution[i])
   if (wrong !== undefined) return { kind: 'wrong', cell: wrong }
+  if (!values.includes(0)) return null
   const v = [...values]
   const c = candidates(v)
-  const via = new Set<Tech>()
-  while (v.includes(0)) {
-    const step = nextStep(v, c)
-    if (!step) break
-    if (step.place) {
-      const unit = BOXES.includes(step.cells) ? 'box' : ROWS.includes(step.cells) ? 'row' : COLS.includes(step.cells) ? 'col' : null
-      return { kind: 'place', ...step.place, tech: step.tech, via: [...via], cells: step.cells, unit }
+  const pending = (elim: Step['elim']) => elim
+    .map(([i, m]): [number, number] => [i, notes[i] ? m & notes[i] : m])
+    .filter(([, m]) => m)
+  const show = (step: Step, elim: Step['elim'], chain: Refutation | null): Hint => ({
+    kind: 'elim', step: { ...step, elim }, chain, marks: c,
+    notes: elim.map(([i, m]) => [i, (notes[i] || c[i]) & ~m]),
+  })
+  for (;;) {
+    const step = patternStep(v, c)
+    if (step?.place) return { kind: 'place', ...step.place, tech: step.tech, cells: step.cells, unit: step.unit }
+    if (step) {
+      const elim = pending(step.elim)
+      if (elim.length) return show(step, elim, null)
+      applyStep(v, c, step)
+      continue
     }
-    via.add(step.tech)
-    applyStep(v, c, step)
+    const chains = CELLS.flatMap(i => digitsOf(c[i]).flatMap(d => {
+      const proof = refute(v, c, i, d)
+      return proof ? [{ i, d, proof }] : []
+    }))
+    if (!chains.length) break
+    const news = chains.filter(({ i, d }) => pending([[i, bit(d)]]).length)
+    if (news.length < chains.length) {
+      for (const { i, d } of chains) if (!pending([[i, bit(d)]]).length) c[i] &= ~bit(d)
+      continue
+    }
+    // La más corta; a igual longitud, la que deja la casilla resuelta.
+    const cost = (x: typeof news[number]) => x.proof.path.length * 2 + (count(c[x.i]) === 2 ? 0 : 3)
+    const { i, d, proof } = news.reduce((a, b) => (cost(b) < cost(a) ? b : a))
+    const elim: Step['elim'] = [[i, bit(d)]]
+    return show({ tech: 'chain', cells: [i], elim, digits: bit(d) }, elim, proof)
   }
   const cell = values.indexOf(0)
-  return cell < 0 ? null : { kind: 'place', cell, digit: solution[cell], tech: null, via: [], cells: [], unit: null }
+  return { kind: 'place', cell, digit: solution[cell], tech: null, cells: [] }
 }

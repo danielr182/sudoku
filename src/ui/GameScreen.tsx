@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch } from 'react'
-import { digitsOf, PEERS } from '../engine/grid'
+import { bit, digitsOf, PEERS } from '../engine/grid'
 import { getHint, type Hint, type Level } from '../engine/techniques'
 import { canErase, getGame, MAX_MISTAKES, type Action, type GameKey, type Move, type State } from '../state'
 import { Icon } from './Icon'
@@ -38,9 +38,10 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
   const undo = () => active && move({ type: 'undo' })
   const askHint = () => {
     if (!active) return
-    const h = getHint(g.values, g.solution)
+    const h = getHint(g.values, g.solution, g.notes)
     setHint(h)
-    if (h) setSel(h.cell)
+    // Sin selección, solo se resalta lo que explica la pista.
+    if (h) setSel(h.kind === 'elim' ? null : h.cell)
   }
 
   useEffect(() => {
@@ -96,6 +97,31 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
   const full = g.status === 'playing' && !g.values.includes(0)
   const selected = sel === null ? 0 : g.values[sel]
 
+  const elim = hint?.kind === 'elim' ? hint : null
+  const removed = new Map(elim?.step.elim)
+  /** Lugar de la casilla en la cadena de suposiciones, desde 0; -1 si no participa. */
+  const order = (i: number) => elim?.chain?.path.findIndex(p => p.cell === i) ?? -1
+  const content = (i: number) => {
+    const v = g.values[i]
+    if (paused || v) return paused ? null : v
+    const k = order(i)
+    if (elim?.chain && k >= 0) {
+      return <span className="trial" style={{ '--k': k } as CSSProperties}><small>{k + 1}</small>{elim.chain.path[k].digit}</span>
+    }
+    const why = elim && (elim.step.cells.includes(i) || removed.has(i))
+    const mask = g.notes[i] || (why ? elim.marks[i] : 0)
+    if (!mask) return null
+    const noteClass = (d: number) => {
+      if ((removed.get(i) ?? 0) & bit(d)) return 'out'
+      return d === selected || (why && (elim.step.digits ?? 0) & bit(d)) ? 'on' : ''
+    }
+    return (
+      <span className="notes">{digitsOf(mask).map(d => (
+        <i key={d} className={noteClass(d)} style={{ gridArea: `${Math.ceil(d / 3)} / ${((d - 1) % 3) + 1}` }}>{d}</i>
+      ))}</span>
+    )
+  }
+
   const cellClass = (i: number) => {
     if (paused) return 'cell'
     if (won) return g.givens[i] ? 'cell given' : 'cell mine'
@@ -106,7 +132,8 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
       settings.highlightArea && sel !== null && PEERS[sel].includes(i) && 'area',
       settings.highlightSame && v > 0 && v === selected && 'same',
       clashes.has(i) && 'clash', wrong && 'wrong',
-      hint?.kind === 'place' && hint.cells.includes(i) && 'why',
+      (hint?.kind === 'place' ? hint.cells : elim && !elim.chain ? elim.step.cells : []).includes(i) && 'why',
+      order(i) >= 0 && 'link', elim?.chain?.end.includes(i) && 'dead',
       i === sel && 'selected',
     ].filter(Boolean).join(' ')
   }
@@ -139,11 +166,7 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
             <button key={i} className={cellClass(i)} style={won ? wave(i) : undefined} tabIndex={-1} disabled={paused} aria-pressed={i === sel}
               aria-label={`Row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${paused ? 'hidden' : v || 'empty'}`}
               onClick={() => { setSel(i); setHint(null) }}>
-              {!paused && (v || (g.notes[i] > 0 && (
-                <span className="notes">{digitsOf(g.notes[i]).map(d => (
-                  <i key={d} className={d === selected ? 'on' : ''} style={{ gridArea: `${Math.ceil(d / 3)} / ${((d - 1) % 3) + 1}` }}>{d}</i>
-                ))}</span>
-              )))}
+              {content(i)}
             </button>
           ))}
         </div>
@@ -152,12 +175,7 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
 
       <div className="controls">
         <div className="message" role="status">
-          {hint ? (
-            <>
-              <p>{explain(hint)}</p>
-              {hint.kind === 'place' && <button className="soft" onClick={() => move({ type: 'hint', cell: hint.cell })}>Place it</button>}
-            </>
-          ) : full && <p>The board is full, but at least one number is wrong.</p>}
+          {full && <p>The board is full, but at least one number is wrong.</p>}
         </div>
         <div className="tools">
           <button onClick={undo} disabled={!g.history.length}><Icon name="undo" />Undo</button>
@@ -174,6 +192,17 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
             </button>
           ))}
         </div>
+        {hint && active && (
+          <section className="hint" role="status">
+            <h2>{explain(hint).title}</h2>
+            <p>{explain(hint).text}</p>
+            <div className="row">
+              <button className="soft" onClick={() => setHint(null)}>Close</button>
+              {hint.kind === 'place' && <button className="soft go" onClick={() => move({ type: 'hint', cell: hint.cell })}>Place {hint.digit}</button>}
+              {elim && <button className="soft go" onClick={() => move({ type: 'hintNotes', notes: elim.notes })}>Update notes</button>}
+            </div>
+          </section>
+        )}
       </div>
 
       {menu && <Modal title="Settings" onClose={() => setMenu(false)}><SettingsForm settings={settings} dispatch={dispatch} /></Modal>}
