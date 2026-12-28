@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bit, PEERS } from './engine/grid'
-import { decode, initialState, newGame, play, reducer, type Game, type Move, type State } from './state'
+import { decode, initialState, newGame, play, reducer, winSummary, type Game, type Move, type Result, type State } from './state'
 
 const S = initialState.settings
 const fresh = () => newGame('easy', 'prueba', null)
@@ -88,5 +88,21 @@ describe('retos y guardado', () => {
     expect(decode(JSON.stringify(s))).toEqual(s)
     expect(() => decode('{"hola":1}')).toThrow()
     expect(decode(JSON.stringify({ ...s, free: { values: [] } })).free).toBeNull()
+  })
+})
+
+describe('resumen de victoria', () => {
+  const win = (time: number, score: number, level: Result['level'] = 'easy'): Result =>
+    ({ at: 0, level, daily: false, time, score, mistakes: 0, hints: 0 })
+  it('la primera victoria no es récord y no se mezcla con otros niveles', () => {
+    expect(winSummary([win(50, 9000, 'hard'), win(100, 10)])).toEqual({
+      previousBest: null, best: 100, average: 100, wins: 1, timeRecord: false, scoreRecord: false,
+    })
+  })
+  it('detecta récord de tiempo y de puntaje, y un empate no lo es', () => {
+    expect(winSummary([win(100, 10), win(200, 5), win(60, 50)])).toEqual({
+      previousBest: 100, best: 60, average: 120, wins: 3, timeRecord: true, scoreRecord: true,
+    })
+    expect(winSummary([win(100, 10), win(100, 10)])).toMatchObject({ timeRecord: false, scoreRecord: false, best: 100 })
   })
 })

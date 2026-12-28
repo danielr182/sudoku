@@ -195,6 +195,24 @@ export function play(g: Game, m: Move, s: Settings): Game {
   }
 }
 
+/** Compara la última victoria con las anteriores del mismo nivel. */
+export function winSummary(results: Result[]) {
+  const last = results[results.length - 1]
+  const before = results.slice(0, -1)
+  const sameLevel = before.filter(r => r.level === last.level)
+  const times = sameLevel.map(r => r.time)
+  const previousBest = times.length ? Math.min(...times) : null
+  return {
+    previousBest,
+    best: Math.min(last.time, ...times),
+    average: Math.round([last.time, ...times].reduce((a, b) => a + b) / (times.length + 1)),
+    wins: sameLevel.length + 1,
+    // La primera victoria marca el tiempo a batir; no cuenta como récord.
+    timeRecord: previousBest !== null && last.time < previousBest,
+    scoreRecord: before.length > 0 && last.score > Math.max(...before.map(r => r.score)),
+  }
+}
+
 export type Action =
   | { type: 'new'; level: Level; seed: string }
   | { type: 'daily'; date: string }

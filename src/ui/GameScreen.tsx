@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch } from 'react'
 import { digitsOf, PEERS } from '../engine/grid'
 import { getHint, type Hint, type Level } from '../engine/techniques'
 import { canErase, getGame, MAX_MISTAKES, type Action, type GameKey, type Move, type State } from '../state'
@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { SettingsForm } from './Settings'
 import { explain, LEVEL_NAME, number, shortDate, time } from './text'
+import { reducedMotion, WAVE_MS, Win } from './Win'
 
 interface Props {
   id: GameKey
@@ -24,6 +25,8 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
   const [paused, setPaused] = useState(false)
   const [menu, setMenu] = useState(false)
   const [hint, setHint] = useState<Hint | null>(null)
+  const [celebrated, setCelebrated] = useState(false)
+  const won = g.status === 'won'
   const active = g.status === 'playing' && !paused && !menu
 
   const move = (m: Move) => {
@@ -50,6 +53,12 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
     document.addEventListener('visibilitychange', onHide)
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [])
+
+  useEffect(() => {
+    if (!won) return setCelebrated(false)
+    const t = setTimeout(() => setCelebrated(true), reducedMotion() ? 0 : WAVE_MS)
+    return () => clearTimeout(t)
+  }, [won])
 
   const onKey = (e: KeyboardEvent) => {
     if (menu || g.status !== 'playing') return
@@ -89,6 +98,7 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
 
   const cellClass = (i: number) => {
     if (paused) return 'cell'
+    if (won) return g.givens[i] ? 'cell given' : 'cell mine'
     const v = g.values[i]
     const wrong = !g.givens[i] && v > 0 && (settings.autoCheck ? v !== g.solution[i] : clashes.has(i))
     return [
@@ -101,8 +111,11 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
     ].filter(Boolean).join(' ')
   }
   // Sin revisión de errores, el puntaje revelaría si un número es correcto.
-  const score = settings.autoCheck || g.status === 'won' ? number(g.score) : '—'
-  const isBest = g.status === 'won' && g.score >= Math.max(...state.results.map(r => r.score))
+  const score = settings.autoCheck || won ? number(g.score) : '—'
+  // La onda de victoria parte de la última casilla jugada.
+  const from = sel ?? 40
+  const wave = (i: number) =>
+    ({ '--far': Math.hypot(Math.floor(i / 9) - Math.floor(from / 9), (i % 9) - (from % 9)) }) as CSSProperties
 
   return (
     <div className="game">
@@ -121,9 +134,9 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
       </div>
 
       <div className="boardwrap">
-        <div className="board" role="group" aria-label="Board">
+        <div className={won ? 'board wave' : 'board'} role="group" aria-label="Board">
           {g.values.map((v, i) => (
-            <button key={i} className={cellClass(i)} tabIndex={-1} disabled={paused} aria-pressed={i === sel}
+            <button key={i} className={cellClass(i)} style={won ? wave(i) : undefined} tabIndex={-1} disabled={paused} aria-pressed={i === sel}
               aria-label={`Row ${Math.floor(i / 9) + 1}, column ${(i % 9) + 1}: ${paused ? 'hidden' : v || 'empty'}`}
               onClick={() => { setSel(i); setHint(null) }}>
               {!paused && (v || (g.notes[i] > 0 && (
@@ -172,18 +185,8 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
           <button className="plain" onClick={onExit}>Exit</button>
         </Modal>
       )}
-      {g.status === 'won' && (
-        <Modal title={isBest ? 'New best score!' : 'Solved!'}>
-          <div className="gold center"><Icon name={g.date ? 'star' : 'trophy'} size={72} fill={!!g.date} /></div>
-          <dl>
-            <dt>Score</dt><dd>{number(g.score)}</dd>
-            <dt>Time</dt><dd>{time(g.elapsed)}</dd>
-            <dt>Mistakes</dt><dd>{g.mistakes}</dd>
-            <dt>Hints</dt><dd>{g.hints}</dd>
-          </dl>
-          {!g.date && <button className="primary" onClick={() => { setSel(null); onNew(g.level) }}>New {LEVEL_NAME[g.level]} game</button>}
-          <button className={g.date ? 'primary' : 'secondary'} onClick={onExit}>Done</button>
-        </Modal>
+      {won && celebrated && (
+        <Win game={g} results={state.results} onDone={onExit} onAgain={() => { setSel(null); onNew(g.level) }} />
       )}
     </div>
   )

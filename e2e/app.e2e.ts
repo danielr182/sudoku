@@ -123,7 +123,7 @@ test('la pausa oculta el tablero', async ({ page }) => {
   await expect(page.locator('.selected')).toHaveCount(1)
 })
 
-test('completar el reto del día lo marca como hecho', async ({ page }) => {
+async function solveDaily(page: Page) {
   await button(page, 'Play').click()
   await expect(page.locator('.cell')).toHaveCount(81)
   const g = Object.values((await state(page)).daily)[0]
@@ -131,6 +131,48 @@ test('completar el reto del día lo marca como hecho', async ({ page }) => {
     await cell(page, i).click()
     await page.keyboard.press(String(g.solution[i]))
   }
+}
+/** Deja una victoria previa de `time` segundos en cada nivel antes de que arranque la app. */
+async function withPreviousWins(page: Page, time: number) {
+  await page.addInitScript(time => {
+    if (localStorage.getItem('sembrado')) return
+    localStorage.setItem('sembrado', '1')
+    const results = ['easy', 'medium', 'hard', 'extreme'].map(level =>
+      ({ at: 1, level, daily: false, time, score: 1e6, mistakes: 0, hints: 0 }))
+    localStorage.setItem('sudoku:v1', JSON.stringify({ version: 1, results, daily: {}, doneDaily: {} }))
+  }, time)
+  await page.reload()
+}
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-${name}.png` })
+}
+
+test('batir el tiempo celebra el récord', async ({ page }) => {
+  await withPreviousWins(page, 3600)
+  await solveDaily(page)
+  await expect(page.locator('.board.wave')).toBeVisible()
+  await shot(page, 'onda')
+  await expect(page.getByRole('heading', { name: 'New best time!' })).toBeVisible()
+  await expect(page.locator('.note')).toContainText('faster than your previous')
+  await expect(page.locator('.confetti i')).toHaveCount(70)
+  if (process.env.SHOTS) await page.waitForTimeout(1300)
+  await shot(page, 'record')
+  const box = (await button(page, 'Done').boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+})
+
+test('sin récord muestra la diferencia y respeta reducir movimiento', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await withPreviousWins(page, 0)
+  await solveDaily(page)
+  await expect(page.getByRole('heading', { name: 'Solved!' })).toBeVisible()
+  await expect(page.locator('.confetti')).toHaveCount(0)
+  await expect(page.locator('.win dl')).toContainText('Best time00:00')
+  await shot(page, 'normal')
+})
+
+test('completar el reto del día lo marca como hecho', async ({ page }) => {
+  await solveDaily(page)
   await button(page, 'Done').click()
   await expect(button(page, 'Completed')).toBeVisible()
   expect((await state(page)).results).toHaveLength(1)
