@@ -9,13 +9,13 @@ export type Tech =
   | 'hiddenSingle' | 'nakedSingle'
   | 'locked' | 'nakedPair' | 'hiddenPair' | 'nakedTriple' | 'hiddenTriple'
   | 'xWing' | 'swordfish' | 'xyWing'
-  | 'chain'
+  | 'skyscraper' | 'chain'
 
 export const TECH_LEVEL: Record<Tech, Level> = {
   hiddenSingle: 'easy', nakedSingle: 'easy',
   locked: 'medium', nakedPair: 'medium', hiddenPair: 'medium', nakedTriple: 'medium', hiddenTriple: 'medium',
   xWing: 'hard', swordfish: 'hard', xyWing: 'hard',
-  chain: 'extreme',
+  skyscraper: 'extreme', chain: 'extreme',
 }
 
 export interface Step {
@@ -32,7 +32,7 @@ export interface Step {
   other?: UnitKind
 }
 export type UnitKind = 'box' | 'row' | 'col'
-const kindOf = (u: number[]): UnitKind => (BOXES.includes(u) ? 'box' : ROWS.includes(u) ? 'row' : 'col')
+export const kindOf = (u: number[]): UnitKind => (BOXES.includes(u) ? 'box' : ROWS.includes(u) ? 'row' : 'col')
 
 function combos<T>(items: T[], n: number): T[][] {
   if (n === 0) return [[]]
@@ -131,6 +131,29 @@ function xyWing(c: number[]): Step | null {
   return null
 }
 
+/**
+ * Dos líneas con solo dos sitios para un número, uno de ellos alineado: al menos uno de los otros dos lo lleva.
+ * Es un caso de cadena que se explica sin suponer nada, así que solo lo usan las pistas; no cambia los niveles.
+ */
+function skyscrapers(c: number[]): Step[] {
+  const found: Step[] = []
+  for (let d = 1; d <= 9; d++) {
+    for (const [lines, cross, unit] of [[ROWS, COL, 'row'], [COLS, ROW, 'col']] as const) {
+      const pairs = lines.map(u => u.filter(i => c[i] & bit(d))).filter(s => s.length === 2)
+      for (const [a, b] of combos(pairs, 2)) {
+        for (const [a1, a2] of [a, [...a].reverse()]) {
+          const b1 = b.find(i => cross[i] === cross[a1])
+          if (b1 === undefined) continue
+          const b2 = b.find(i => i !== b1)!
+          const elim = elimFrom(c, PEERS[a2].filter(i => PEERS[b2].includes(i) && i !== a1 && i !== b1), bit(d))
+          if (elim.length) found.push({ tech: 'skyscraper', cells: [a1, a2, b1, b2], elim, digits: bit(d), unit })
+        }
+      }
+    }
+  }
+  return found
+}
+
 /** Supone un candidato y avanza solo con casillas únicas; true si llega a una contradicción. */
 function contradicts(v0: number[], c0: number[], cell: number, digit: number): boolean {
   const v = [...v0]
@@ -189,10 +212,12 @@ export function grade(values: number[]): Level | null {
   return LEVELS[level]
 }
 
+/** `unit`: grupo donde es el único sitio para el número; null si es el único número de la casilla. */
+interface Forced { cell: number; digit: number; unit: number[] | null }
 /** Demostración de que un candidato es imposible. */
 export interface Refutation {
   /** Lo que obliga a escribir la suposición, en orden; la primera es la suposición misma. */
-  path: { cell: number; digit: number }[]
+  path: Forced[]
   /** Casillas donde aparece la contradicción. */
   end: number[]
   /** Si es un grupo, el número que se queda sin sitio en él; si no, la casilla se queda sin números. */
@@ -203,45 +228,45 @@ export interface Refutation {
 export function refute(v0: number[], c0: number[], cell: number, digit: number): Refutation | null {
   const v = [...v0]
   const c = [...c0]
-  const placed = new Map<number, { digit: number; order: number; from: number[] }>()
+  const placed = new Map<number, { digit: number; order: number; from: number[]; unit: number[] | null }>()
   /** Primera casilla de la cadena que impide poner d en i. */
   const blockers = (cells: number[], d: number) => cells.flatMap(i => {
     if (!(c0[i] & bit(d))) return []
     const by = [i, ...PEERS[i]].filter(p => placed.has(p) && (p === i) !== (placed.get(p)!.digit === d))
     return by.length ? [by.reduce((a, b) => (placed.get(a)!.order < placed.get(b)!.order ? a : b))] : []
   })
-  const add = (i: number, d: number, from: number[]) => {
+  const add = (i: number, d: number, from: number[], unit: number[] | null) => {
     if (!(c[i] & bit(d))) return
-    placed.set(i, { digit: d, order: placed.size, from })
+    placed.set(i, { digit: d, order: placed.size, from, unit })
     put(v, c, i, d)
   }
   const closure = (from: number[]) => {
     const need = new Set(from)
     for (const i of need) placed.get(i)!.from.forEach(p => need.add(p))
     return [...need].sort((a, b) => placed.get(a)!.order - placed.get(b)!.order)
-      .map(i => ({ cell: i, digit: placed.get(i)!.digit }))
+      .map(i => ({ cell: i, digit: placed.get(i)!.digit, unit: placed.get(i)!.unit }))
   }
-  add(cell, digit, [])
+  add(cell, digit, [], null)
   for (;;) {
     const found: Refutation[] = []
     for (const i of CELLS) {
       if (!v[i] && !c[i]) found.push({ path: closure(digitsOf(c0[i]).flatMap(d => blockers([i], d))), end: [i], lost: null })
     }
-    const next: [number, number, number[]][] = []
+    const next: [number, number, number[], number[] | null][] = []
     for (const unit of UNITS) {
       for (let d = 1; d <= 9; d++) {
         if (unit.some(i => v[i] === d)) continue
         const spots = unit.filter(i => c[i] & bit(d))
         if (!spots.length) {
           found.push({ path: closure(blockers(unit, d)), end: unit.filter(i => !v0[i]), lost: { digit: d, unit: kindOf(unit) } })
-        } else if (spots.length === 1) next.push([spots[0], d, blockers(unit.filter(i => i !== spots[0]), d)])
+        } else if (spots.length === 1) next.push([spots[0], d, blockers(unit.filter(i => i !== spots[0]), d), unit])
       }
     }
     if (found.length) return found.reduce((a, b) => (b.path.length < a.path.length ? b : a))
     for (const i of CELLS) {
       if (count(c[i]) !== 1) continue
       const [d] = digitsOf(c[i])
-      next.push([i, d, digitsOf(c0[i] & ~bit(d)).flatMap(o => blockers([i], o))])
+      next.push([i, d, digitsOf(c0[i] & ~bit(d)).flatMap(o => blockers([i], o)), null])
     }
     if (!next.length) return null
     for (const n of next) add(...n)
@@ -285,6 +310,14 @@ export function getHint(values: number[], solution: number[], notes: number[]): 
       applyStep(v, c, step)
       continue
     }
+    const towers = skyscrapers(c).filter(t => pending(t.elim).length)
+    // Mejor el que permite colocar un número a continuación.
+    const tower = towers.find(t => {
+      const after = [...c]
+      applyStep(v, after, t)
+      return singles(v, after)
+    }) ?? towers[0]
+    if (tower) return show(tower, pending(tower.elim), null)
     const chains = CELLS.flatMap(i => digitsOf(c[i]).flatMap(d => {
       const proof = refute(v, c, i, d)
       return proof ? [{ i, d, proof }] : []

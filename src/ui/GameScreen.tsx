@@ -25,6 +25,8 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
   const [paused, setPaused] = useState(false)
   const [menu, setMenu] = useState(false)
   const [hint, setHint] = useState<Hint | null>(null)
+  /** Paso visible de la cadena de la pista. */
+  const [stage, setStage] = useState(0)
   const [celebrated, setCelebrated] = useState(false)
   const won = g.status === 'won'
   const active = g.status === 'playing' && !paused && !menu
@@ -40,6 +42,7 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
     if (!active) return
     const h = getHint(g.values, g.solution, g.notes)
     setHint(h)
+    setStage(0)
     // Sin selección, solo se resalta lo que explica la pista.
     if (h) setSel(h.kind === 'elim' ? null : h.cell)
   }
@@ -99,15 +102,29 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
 
   const elim = hint?.kind === 'elim' ? hint : null
   const removed = new Map(elim?.step.elim)
-  /** Lugar de la casilla en la cadena de suposiciones, desde 0; -1 si no participa. */
-  const order = (i: number) => elim?.chain?.path.findIndex(p => p.cell === i) ?? -1
+  const chain = elim?.chain
+  const shown = chain?.path.slice(0, stage + 1) ?? []
+  const last = !chain || stage === chain.path.length
+  const said = hint && explain(hint, stage)
+  const hintClass = (i: number) => {
+    if (hint?.kind === 'place') return hint.cells.includes(i) && 'why'
+    if (!elim) return false
+    const target = removed.has(i) && 'target'
+    if (chain) {
+      const now = last ? undefined : chain.path[stage]
+      const mark = last && chain.end.includes(i) ? 'dead' : shown.some(p => p.cell === i) ? 'link' : now?.unit?.includes(i) && 'why'
+      return [mark, target, now?.cell === i && 'now'].filter(Boolean).join(' ')
+    }
+    const k = elim.step.cells.indexOf(i)
+    if (k < 0) return target
+    // En el rascacielos, los dos extremos libres son los que deciden.
+    return elim.step.tech === 'skyscraper' && k % 2 ? 'link' : 'why'
+  }
   const content = (i: number) => {
     const v = g.values[i]
     if (paused || v) return paused ? null : v
-    const k = order(i)
-    if (elim?.chain && k >= 0) {
-      return <span className="trial" style={{ '--k': k } as CSSProperties}><small>{k + 1}</small>{elim.chain.path[k].digit}</span>
-    }
+    const trial = shown.find(p => p.cell === i)
+    if (trial) return <span className="trial">{trial.digit}<small>?</small></span>
     const why = elim && (elim.step.cells.includes(i) || removed.has(i))
     const mask = g.notes[i] || (why ? elim.marks[i] : 0)
     if (!mask) return null
@@ -132,8 +149,7 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
       settings.highlightArea && sel !== null && PEERS[sel].includes(i) && 'area',
       settings.highlightSame && v > 0 && v === selected && 'same',
       clashes.has(i) && 'clash', wrong && 'wrong',
-      (hint?.kind === 'place' ? hint.cells : elim && !elim.chain ? elim.step.cells : []).includes(i) && 'why',
-      order(i) >= 0 && 'link', elim?.chain?.end.includes(i) && 'dead',
+      hintClass(i),
       i === sel && 'selected',
     ].filter(Boolean).join(' ')
   }
@@ -192,14 +208,18 @@ export function GameScreen({ id, state, dispatch, onExit, onNew }: Props) {
             </button>
           ))}
         </div>
-        {hint && active && (
+        {hint && said && active && (
           <section className="hint" role="status">
-            <h2>{explain(hint).title}</h2>
-            <p>{explain(hint).text}</p>
+            <h2>{said.title}</h2>
+            {said.tech && <small>{said.tech}{chain && ` · ${stage + 1} of ${chain.path.length + 1}`}</small>}
+            <p>{said.text}</p>
             <div className="row">
-              <button className="soft" onClick={() => setHint(null)}>Close</button>
+              {stage > 0
+                ? <button className="soft" onClick={() => setStage(stage - 1)}>Previous</button>
+                : <button className="soft" onClick={() => setHint(null)}>Close</button>}
+              {!last && <button className="soft go" onClick={() => setStage(stage + 1)}>Next</button>}
               {hint.kind === 'place' && <button className="soft go" onClick={() => move({ type: 'hint', cell: hint.cell })}>Place {hint.digit}</button>}
-              {elim && <button className="soft go" onClick={() => move({ type: 'hintNotes', notes: elim.notes })}>Update notes</button>}
+              {elim && last && <button className="soft go" onClick={() => move({ type: 'hintNotes', notes: elim.notes })}>Update notes</button>}
             </div>
           </section>
         )}

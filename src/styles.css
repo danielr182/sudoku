@@ -82,9 +82,11 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 .why { background: var(--why); }
 .link { background: var(--link); }
 .dead { background: var(--bad-bg); }
+.target { box-shadow: inset 0 0 0 2px var(--bad); }
+.now { box-shadow: inset 0 0 0 2px var(--trial); }
 .selected { background: var(--selected); }
-.trial { position: absolute; inset: 0; display: grid; place-items: center; color: var(--trial); animation: pop .4s calc(var(--k) * 350ms) cubic-bezier(.3, 1.6, .5, 1) both; }
-.trial small { position: absolute; top: 7%; left: 10%; line-height: 1; font-size: 2.9cqw; color: inherit; }
+.trial { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--trial); }
+.trial small { font-size: 4cqw; color: inherit; }
 .notes { position: absolute; inset: 4%; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); place-items: center; font-size: 2.9cqw; color: var(--muted); }
 .notes .on { color: var(--text); font-weight: 700; }
 .notes .out { color: var(--bad); font-weight: 700; text-decoration: line-through; }
@@ -92,8 +94,8 @@ main > div { max-width: 520px; margin: 0 auto; padding: 24px 20px; }
 
 .controls { position: relative; display: grid; gap: 14px; }
 /* La pista tapa los controles en vez de empujar el tablero. */
-.hint { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 18px; background: var(--panel); }
-.hint h2 { font-size: 17px; } .hint p { flex: 1; min-height: 0; overflow-y: auto; font-size: 15px; }
+.hint { position: absolute; inset: auto 0 0; min-height: 100%; max-height: calc(100% + 20px); display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-radius: 18px; background: var(--panel); }
+.hint h2 { font-size: 17px; line-height: 1.25; } .hint p { flex: 1 1 auto; min-height: 0; overflow-y: auto; font-size: 15px; line-height: 1.35; }
 .hint .row { margin-top: auto; } .hint .soft { flex: 1; padding: 6px 8px; background: var(--bar); }
 .hint .go { background: var(--accent); color: var(--on-accent); }
 .message { min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 8px; font-size: 14px; }

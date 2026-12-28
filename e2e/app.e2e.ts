@@ -179,9 +179,9 @@ test('completar el reto del día lo marca como hecho', async ({ page }) => {
   expect((await state(page)).results).toHaveLength(1)
 })
 
-test('la pista muestra la cadena sobre el tablero sin moverlo', async ({ page }) => {
-  // Tablero real que exige una cadena, con todas sus notas.
-  const values = parse('17.369.52.52.71936639....1792.13.7683.67.219..1769.32......3.7979.5.6283..39.7.41')
+/** Deja una partida extrema en ese tablero, con todas sus notas. */
+async function withBoard(page: Page, board: string) {
+  const values = parse(board)
   const g: Game = {
     ...(await start(page, 'Extreme')), givens: values, values, solution: solve(values)[0], notes: candidates(values),
     scored: values.map(Boolean),
@@ -194,19 +194,45 @@ test('la pista muestra la cadena sobre el tablero sin moverlo', async ({ page })
   await page.reload()
   await page.getByRole('button', { name: /^Continue/ }).click()
   await expect(page.locator('.notes').first()).toBeVisible()
+}
+const textFits = (page: Page) => page.locator('.hint p').evaluate(e => e.scrollHeight <= e.clientHeight)
+
+test('la pista dice qué borrar, por qué, y no mueve el tablero', async ({ page }) => {
+  await withBoard(page, '17.369.52.52.71936639....1792.13.7683.67.219..1769.32......3.7979.5.6283..39.7.41')
   const before = await sizes(page)
   await button(page, 'Hint').click()
-  await expect(page.getByRole('heading', { name: 'What if…?' })).toBeVisible()
-  expect(await page.locator('.trial').count()).toBe(2)
-  await expect(page.locator('.hint')).toContainText('Try 8 in cell 1 (row 3, column 6)')
-  await expect(page.locator('.dead')).not.toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Remove 8 from row 3, column 6' })).toBeVisible()
+  await expect(page.locator('.hint p')).toContainText('at least one 8 is in row 2, column 4 or row 6, column 6')
+  await expect(page.locator('.notes .out')).toHaveText('8')
+  await expect(page.locator('.trial')).toHaveCount(0)
   expect(await sizes(page)).toEqual(before)
-  expect(await page.locator('.hint p').evaluate(e => e.scrollHeight <= e.clientHeight)).toBe(true)
-  if (process.env.SHOTS) await page.waitForTimeout(3500)
-  await shot(page, 'cadena')
-  const { notes } = await free(page)
+  expect(await textFits(page)).toBe(true)
+  await shot(page, 'pista')
   await button(page, 'Update notes').click()
   await expect(page.locator('.hint')).toHaveCount(0)
+  await expect(cell(page, 23)).toHaveText('45')
   await expect.poll(async () => (await free(page)).hints).toBe(1)
-  expect((await free(page)).notes).not.toEqual(notes)
+})
+
+test('una cadena larga se explica paso a paso', async ({ page }) => {
+  await withBoard(page, '259..4381864913275371..5964..3.4.65...6.5.74.745.9.81.5924..1376175394284381..596')
+  await button(page, 'Hint').click()
+  await expect(page.locator('.hint small')).toContainText('Forcing chain · 1 of')
+  const title = await page.locator('.hint h2').textContent()
+  let steps = 1
+  for (; await button(page, 'Next').isVisible(); steps++) {
+    await expect(page.locator('.trial')).toHaveCount(steps)
+    expect(await textFits(page)).toBe(true)
+    if (steps === 2) await shot(page, 'cadena-paso')
+    await button(page, 'Next').click()
+  }
+  expect(steps).toBeGreaterThan(3)
+  await expect(page.locator('.hint h2')).toHaveText(title!)
+  await expect(page.locator('.dead')).not.toHaveCount(0)
+  await shot(page, 'cadena-fin')
+  await button(page, 'Previous').click()
+  await expect(page.locator('.dead')).toHaveCount(0)
+  await button(page, 'Next').click()
+  await button(page, 'Update notes').click()
+  await expect(page.locator('.hint')).toHaveCount(0)
 })

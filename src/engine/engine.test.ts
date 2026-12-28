@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import bank from '../data/bank.json'
 import { disguise } from './generator'
-import { bit, candidates, CELLS, digitsOf, parse, PEERS, UNITS } from './grid'
+import { bit, candidates, CELLS, digitsOf, parse, PEERS } from './grid'
 import { seeded } from './random'
 import { isUnique, solve } from './solver'
 import { applyStep, getHint, grade, LEVELS, nextStep, refute } from './techniques'
@@ -87,12 +87,14 @@ describe('pistas', () => {
         if (!proof) continue
         checked++
         expect(d).not.toBe(s[i])
-        expect(proof.path[0]).toEqual({ cell: i, digit: d })
+        expect(proof.path[0]).toMatchObject({ cell: i, digit: d })
         // Se repite usando solo los pasos mostrados: cada uno debe quedar forzado por los anteriores.
         const now = [...c]
-        proof.path.forEach(({ cell, digit }, k) => {
-          const forced = now[cell] === bit(digit)
-            || UNITS.some(u => u.includes(cell) && u.every(j => j === cell || !(now[j] & bit(digit))) && !u.some(j => v[j] === digit))
+        proof.path.forEach(({ cell, digit, unit }, k) => {
+          // El motivo que se le muestra al jugador debe ser cierto en ese momento.
+          const forced = unit
+            ? unit.includes(cell) && unit.every(j => j === cell || !(now[j] & bit(digit))) && !unit.some(j => v[j] === digit)
+            : now[cell] === bit(digit)
           if (k) expect(forced).toBe(true)
           now[cell] = bit(digit)
           for (const p of PEERS[cell]) now[p] &= ~bit(digit)
@@ -107,8 +109,9 @@ describe('pistas', () => {
     const s = solve(stuck)[0]
     const c = candidates(stuck)
     const h = getHint(stuck, s, c)!
-    if (h.kind !== 'elim') throw new Error('se esperaba una cadena')
-    expect(h.step.tech).toBe('chain')
+    if (h.kind !== 'elim') throw new Error('se esperaba una eliminación')
+    // Filas 2 y 6 con el 8, alineadas en la columna 1: sobra el 8 de la fila 3, columna 6.
+    expect(h.step).toMatchObject({ tech: 'skyscraper', cells: [9, 12, 45, 50], elim: [[23, bit(8)]], unit: 'row' })
     const notes = [...c]
     for (const [i, mask] of h.notes) notes[i] = mask
     expect(getHint(stuck, s, notes)).not.toEqual(h)
